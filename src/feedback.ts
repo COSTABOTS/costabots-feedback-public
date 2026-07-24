@@ -1,14 +1,22 @@
-export const PUBLIC_FEEDBACK_CONFIG_WEBHOOK_URL = 'https://hook.eu1.make.com/bwzfk1ranwtrky4kglamvofrmb76gbjp';
+const DETAILS_URL =
+  'https://tbmkbzpdixoeucvvofjp.supabase.co/functions/v1/public-api/feedback/details';
 
-export type FeedbackSubmitState = 'idle' | 'sending' | 'success' | 'error';
+const SUBMIT_URL =
+  'https://tbmkbzpdixoeucvvofjp.supabase.co/functions/v1/public-api/feedback/submit';
+
+const CLIENT_ID = 'CB-SAFARI-001';
+const PUBLIC_TOKEN = '86511e4595e94c31a179354692be32e1';
+
+export type FeedbackSubmitState = 'idle' | 'sending' | 'success' | 'already_submitted' | 'error';
 
 export interface FeedbackBranding {
   restaurantName: string;
   primaryColor: string;
   logoUrl: string;
   backgroundImageUrl: string;
-  positiveFeedbackWebhook: string;
-  negativeFeedbackWebhook: string;
+  googleReviewUrl: string;
+  tripadvisorReviewUrl: string;
+  alreadySubmitted: boolean;
 }
 
 export interface SubmitFeedbackPayload {
@@ -27,12 +35,15 @@ export const FALLBACK_BRANDING: FeedbackBranding = {
   primaryColor: '#2f7d4a',
   logoUrl: '',
   backgroundImageUrl: '',
-  positiveFeedbackWebhook: '',
-  negativeFeedbackWebhook: '',
+  googleReviewUrl: '',
+  tripadvisorReviewUrl: '',
+  alreadySubmitted: false,
 };
 
 function toStringValue(value: unknown) {
-  return typeof value === 'string' ? value.trim() : '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return '';
 }
 
 function pickString(source: Record<string, unknown>, keys: string[]) {
@@ -46,22 +57,22 @@ function pickString(source: Record<string, unknown>, keys: string[]) {
 
 function normalizeBranding(config: Record<string, unknown>): FeedbackBranding {
   const webhooks = typeof config.webhooks === 'object' && config.webhooks ? (config.webhooks as Record<string, unknown>) : {};
+  const branding = typeof config.branding === 'object' && config.branding ? (config.branding as Record<string, unknown>) : {};
+  const reviewLinks = typeof config.review_links === 'object' && config.review_links ? (config.review_links as Record<string, unknown>) : {};
   const mergedConfig = { ...webhooks, ...config };
+  const mergedBranding = { ...mergedConfig, ...branding };
 
   return {
     restaurantName:
-      pickString(mergedConfig, ['rest_nombre', 'restaurantName', 'restaurant_name', 'nombre_restaurante']) ||
+      pickString(mergedBranding, ['restaurante', 'rest_nombre', 'restaurantName', 'restaurant_name', 'nombre_restaurante']) ||
       FALLBACK_BRANDING.restaurantName,
-    primaryColor: pickString(mergedConfig, ['color', 'primaryColor', 'primary_color']) || FALLBACK_BRANDING.primaryColor,
-    logoUrl: pickString(mergedConfig, ['logo_restaurante', 'restaurantLogoUrl', 'restaurant_logo_url', 'logo']),
-    backgroundImageUrl: pickString(mergedConfig, ['backgroundImageUrl', 'backgroundImage', 'restaurantBackgroundUrl', 'fondo_restaurante', 'background']),
-    positiveFeedbackWebhook: pickString(mergedConfig, ['webhook_feedback_positivo']),
-    negativeFeedbackWebhook: pickString(mergedConfig, ['webhook_feedback_negativo']),
+    primaryColor: pickString(mergedBranding, ['color', 'primaryColor', 'primary_color']) || FALLBACK_BRANDING.primaryColor,
+    logoUrl: pickString(mergedBranding, ['logo_restaurante', 'restaurantLogoUrl', 'restaurant_logo_url', 'logo', 'logoUrl']),
+    backgroundImageUrl: pickString(mergedBranding, ['backgroundImageUrl', 'backgroundImage', 'restaurantBackgroundUrl', 'fondo_restaurante', 'fondo', 'background']),
+    googleReviewUrl: pickString(reviewLinks, ['google']),
+    tripadvisorReviewUrl: pickString(reviewLinks, ['tripadvisor']),
+    alreadySubmitted: config.already_submitted === true,
   };
-}
-
-function hasFeedbackWebhooks(branding: FeedbackBranding) {
-  return Boolean(branding.positiveFeedbackWebhook && branding.negativeFeedbackWebhook);
 }
 
 export function loadBrandingFromSession(): FeedbackBranding {
@@ -78,44 +89,88 @@ export function loadBrandingFromSession(): FeedbackBranding {
   }
 }
 
-export async function loadPublicFeedbackBranding(idReserva: string): Promise<FeedbackBranding> {
-  const localBranding = loadBrandingFromSession();
-  const webhookUrl = PUBLIC_FEEDBACK_CONFIG_WEBHOOK_URL.trim();
+async function readJsonResponse<T>(response: Response): Promise<T | null> {
+  const contentType = response.headers.get('Content-Type') ?? '';
+  const rawText = await response.text();
 
-  if (hasFeedbackWebhooks(localBranding) || !webhookUrl) {
-    return localBranding;
+  if (!contentType.toLowerCase().includes('application/json')) {
+    if (rawText.trim()) {
+      console.warn('[COSTABOTS Feedback] Non-JSON response received', {
+        status: response.status,
+        contentType,
+      });
+    }
+    return null;
   }
 
-  const response = await fetch(webhookUrl, {
+  if (!rawText.trim()) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(rawText) as T;
+  } catch {
+    console.warn('[COSTABOTS Feedback] Invalid JSON response received', {
+      status: response.status,
+      contentType,
+    });
+    return null;
+  }
+}
+
+export async function loadPublicFeedbackBranding(idReserva: string): Promise<FeedbackBranding> {
+  const localBranding = loadBrandingFromSession();
+
+  const response = await fetch(DETAILS_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id_reserva: idReserva }),
+    body: JSON.stringify({
+      client_id: CLIENT_ID,
+      public_token: PUBLIC_TOKEN,
+      id_reserva: idReserva,
+    }),
   });
 
   if (!response.ok) {
     return localBranding;
   }
 
-  const data = (await response.json()) as Record<string, unknown>;
+  const data = await readJsonResponse<Record<string, unknown>>(response);
+  if (!data || data.encontrada === false) {
+    return localBranding;
+  }
+
   return normalizeBranding(data);
 }
 
-export async function submitFeedback(payload: SubmitFeedbackPayload, webhookUrl: string) {
-  const targetUrl = webhookUrl.trim();
-
-  if (!targetUrl) {
-    throw new Error('Feedback webhook no configurado');
-  }
-
-  const response = await fetch(targetUrl, {
+export async function submitFeedback(payload: SubmitFeedbackPayload) {
+  const response = await fetch(SUBMIT_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      client_id: CLIENT_ID,
+      public_token: PUBLIC_TOKEN,
+      ...payload,
+    }),
   });
 
-  if (!response.ok) {
+  const data = await readJsonResponse<Record<string, unknown>>(response);
+  if (data?.already_submitted === true) {
+    return { success: false, skipped: true, alreadySubmitted: true };
+  }
+
+  if (!response.ok || !data) {
     throw new Error(`Feedback request failed with status ${response.status}`);
   }
 
-  return { success: true, skipped: false };
+  if (data.ok !== true) {
+    throw new Error(String(data.error ?? data.code ?? 'Feedback request failed'));
+  }
+
+  return {
+    success: true,
+    skipped: false,
+    alreadySubmitted: false,
+    positive: data.positive === true,
+  };
 }

@@ -38,6 +38,8 @@ const translations = {
     googleReview: 'Dejar reseña en Google',
     tripadvisorReview: 'Dejar reseña en TripAdvisor',
     error: 'No se ha podido enviar la valoración en este momento.',
+    alreadySubmittedTitle: 'Valoración ya enviada',
+    alreadySubmittedMessage: 'Ya hemos recibido tu valoración. Muchas gracias por compartir tu experiencia.',
   },
   en: {
     mainTitle: 'How was your experience?',
@@ -51,12 +53,14 @@ const translations = {
     success: 'Thank you for your feedback!',
     successSubtitle: 'Your opinion is very important to us.',
     lowSuccessTitle: 'Thank you for your feedback!',
-    lowSuccessMessage: 'We’re sorry your experience wasn’t perfect. Our team will review your feedback personally.',
+    lowSuccessMessage: "We're sorry your experience wasn't perfect. Our team will review your feedback personally.",
     lowSuccessExtra: [],
     signature: 'Safari Restaurant Team',
     googleReview: 'Leave a review on Google',
     tripadvisorReview: 'Leave a review on TripAdvisor',
     error: 'Something went wrong. Please try again.',
+    alreadySubmittedTitle: 'Feedback already submitted',
+    alreadySubmittedMessage: 'We have already received your feedback. Thank you for sharing your experience.',
   },
 } satisfies Record<SupportedLang, Record<string, string | string[]>>;
 
@@ -89,7 +93,11 @@ export function App() {
 
     loadPublicFeedbackBranding(idReserva)
       .then((nextBranding) => {
-        if (isMounted) setBranding(nextBranding);
+        if (!isMounted) return;
+        setBranding(nextBranding);
+        if (nextBranding.alreadySubmitted) {
+          setStatus('already_submitted');
+        }
       })
       .catch(() => {
         if (isMounted) setBranding(FALLBACK_BRANDING);
@@ -102,6 +110,8 @@ export function App() {
 
   const activeRating = hoverRating || rating;
   const isPositiveRating = rating >= 4;
+  const googleReviewUrl = branding.googleReviewUrl || GOOGLE_REVIEW_URL;
+  const tripadvisorReviewUrl = branding.tripadvisorReviewUrl || TRIPADVISOR_REVIEW_URL;
   const pageStyle = useMemo(
     () =>
       ({
@@ -120,18 +130,23 @@ export function App() {
     setErrorMessage('');
 
     try {
-      const feedbackWebhook = rating >= 4 ? branding.positiveFeedbackWebhook : branding.negativeFeedbackWebhook;
-      await submitFeedback({
+      const result = await submitFeedback({
         id_reserva: idReserva,
         puntuacion: rating,
         puntuacion_texto: getRatingText(rating),
         comentario: comment.trim(),
         lang,
         timestamp: new Date().toISOString(),
-      }, feedbackWebhook);
+      });
+
+      if (result.alreadySubmitted) {
+        setStatus('already_submitted');
+        return;
+      }
+
       setStatus('success');
     } catch (error) {
-      console.error('[COSTABOTS Feedback] Error enviando valoracion', error);
+      console.error('[COSTABOTS Feedback] Error enviando valoración', error);
       setStatus('error');
       setErrorMessage(t.error as string);
     }
@@ -139,26 +154,31 @@ export function App() {
 
   return (
     <main className="feedback-shell" style={pageStyle}>
-      <section className="feedback-card" aria-label={`Valoracion de ${branding.restaurantName}`}>
-        {status === 'success' ? (
+      <section className="feedback-card" aria-label={`Valoración de ${branding.restaurantName}`}>
+        {status === 'success' || status === 'already_submitted' ? (
           <div className="success-view">
             <span className="success-icon" aria-hidden="true">
               <CheckCircle2 size={42} />
             </span>
             <p className="restaurant-name">{branding.restaurantName}</p>
-            {isPositiveRating ? (
+            {status === 'already_submitted' ? (
+              <>
+                <h1>{t.alreadySubmittedTitle as string}</h1>
+                <p>{t.alreadySubmittedMessage as string}</p>
+              </>
+            ) : isPositiveRating ? (
               <>
                 <h1>{t.success as string}</h1>
                 <p>{t.successSubtitle as string}</p>
                 <div className="review-actions">
-                  {GOOGLE_REVIEW_URL && (
-                    <a className="review-button" href={GOOGLE_REVIEW_URL} rel="noreferrer" target="_blank">
+                  {googleReviewUrl && (
+                    <a className="review-button" href={googleReviewUrl} rel="noreferrer" target="_blank">
                       {t.googleReview as string}
                       <ExternalLink size={17} />
                     </a>
                   )}
-                  {TRIPADVISOR_REVIEW_URL && (
-                    <a className="review-button secondary" href={TRIPADVISOR_REVIEW_URL} rel="noreferrer" target="_blank">
+                  {tripadvisorReviewUrl && (
+                    <a className="review-button secondary" href={tripadvisorReviewUrl} rel="noreferrer" target="_blank">
                       {t.tripadvisorReview as string}
                       <ExternalLink size={17} />
                     </a>
