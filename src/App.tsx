@@ -3,6 +3,8 @@ import type { CSSProperties, FormEvent } from 'react';
 import { AlertCircle, CheckCircle2, ExternalLink, Send, Star } from 'lucide-react';
 import {
   FALLBACK_BRANDING,
+  getFeedbackClientContextFromUrl,
+  getFeedbackReservationIdFromUrl,
   loadPublicFeedbackBranding,
   submitFeedback,
 } from './feedback';
@@ -34,7 +36,6 @@ const translations = {
       'Escuchar a nuestros clientes nos ayuda a seguir mejorando cada día.',
       'Gracias por dedicar unos minutos a compartir tu experiencia.',
     ],
-    signature: 'Equipo Safari Restaurant',
     googleReview: 'Dejar reseña en Google',
     tripadvisorReview: 'Dejar reseña en TripAdvisor',
     error: 'No se ha podido enviar la valoración en este momento.',
@@ -55,7 +56,6 @@ const translations = {
     lowSuccessTitle: 'Thank you for your feedback!',
     lowSuccessMessage: "We're sorry your experience wasn't perfect. Our team will review your feedback personally.",
     lowSuccessExtra: [],
-    signature: 'Safari Restaurant Team',
     googleReview: 'Leave a review on Google',
     tripadvisorReview: 'Leave a review on TripAdvisor',
     error: 'Something went wrong. Please try again.',
@@ -63,11 +63,6 @@ const translations = {
     alreadySubmittedMessage: 'We have already received your feedback. Thank you for sharing your experience.',
   },
 } satisfies Record<SupportedLang, Record<string, string | string[]>>;
-
-function getReservationIdFromPath() {
-  const match = window.location.pathname.match(/^\/feedback\/([^/]+)\/?$/);
-  return match?.[1] ? decodeURIComponent(match[1]) : 'RES-PRUEBA123';
-}
 
 function getLangFromUrl(): SupportedLang {
   return new URLSearchParams(window.location.search).get('lang') === 'en' ? 'en' : 'es';
@@ -78,7 +73,8 @@ function getRatingText(rating: number) {
 }
 
 export function App() {
-  const idReserva = getReservationIdFromPath();
+  const idReserva = getFeedbackReservationIdFromUrl();
+  const feedbackClientContext = useMemo(() => getFeedbackClientContextFromUrl(), []);
   const lang = getLangFromUrl();
   const t = translations[lang];
   const [branding, setBranding] = useState<FeedbackBranding>(FALLBACK_BRANDING);
@@ -91,7 +87,7 @@ export function App() {
   useEffect(() => {
     let isMounted = true;
 
-    loadPublicFeedbackBranding(idReserva)
+    loadPublicFeedbackBranding(idReserva, feedbackClientContext)
       .then((nextBranding) => {
         if (!isMounted) return;
         setBranding(nextBranding);
@@ -106,7 +102,7 @@ export function App() {
     return () => {
       isMounted = false;
     };
-  }, [idReserva]);
+  }, [feedbackClientContext, idReserva]);
 
   const activeRating = hoverRating || rating;
   const isPositiveRating = rating >= 4;
@@ -130,14 +126,17 @@ export function App() {
     setErrorMessage('');
 
     try {
-      const result = await submitFeedback({
-        id_reserva: idReserva,
-        puntuacion: rating,
-        puntuacion_texto: getRatingText(rating),
-        comentario: comment.trim(),
-        lang,
-        timestamp: new Date().toISOString(),
-      });
+      const result = await submitFeedback(
+        {
+          id_reserva: idReserva,
+          puntuacion: rating,
+          puntuacion_texto: getRatingText(rating),
+          comentario: comment.trim(),
+          lang,
+          timestamp: new Date().toISOString(),
+        },
+        feedbackClientContext,
+      );
 
       if (result.alreadySubmitted) {
         setStatus('already_submitted');
@@ -194,7 +193,7 @@ export function App() {
                     <p key={line}>{line}</p>
                   ))}
                 </div>
-                <p className="thanks-signature">{t.signature as string}</p>
+                <p className="thanks-signature">{lang === 'en' ? `${branding.restaurantName} Team` : `Equipo ${branding.restaurantName}`}</p>
               </>
             )}
           </div>
