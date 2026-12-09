@@ -12,12 +12,6 @@ import type { FeedbackBranding, FeedbackSubmitState } from './feedback';
 
 type SupportedLang = 'es' | 'en';
 
-const GOOGLE_REVIEW_URL =
-  'https://www.google.com/maps/place/Safari+Restaurant/@36.5136772,-4.6574474,15z/data=!4m12!1m2!2m1!1sSafari+Restaurant+Wyndham+Fuengirola!3m8!1s0xd731df9652a6df5:0x6f0fd4bdf886a80b!8m2!3d36.5136772!4d-4.638393!9m1!1b1!15sCiRTYWZhcmkgUmVzdGF1cmFudCBXeW5kaGFtIEZ1ZW5naXJvbGEiA4gBAVomIiRzYWZhcmkgcmVzdGF1cmFudCB3eW5kaGFtIGZ1ZW5naXJvbGGSAQpyZXN0YXVyYW50mgFEQ2k5RFFVbFJRVU52WkVOb2RIbGpSamx2VDJ4T1NHTlVSblZqYkRoM1RqQndjMXB0VGs5UFJHUXlVVE5HV1ZVeVl4QULgAQD6AQQIABA1!16s%2Fg%2F11gphzrlpz?entry=ttu&g_ep=EgoyMDI2MDUyMC4wIKXMDSoASAFQAw%3D%3D';
-
-const TRIPADVISOR_REVIEW_URL =
-  'https://www.tripadvisor.com/UserReviewEdit-g315915-d8680692-Safari_Restaurant-Fuengirola_Costa_del_Sol_Province_of_Malaga_Andalucia.html';
-
 const translations = {
   es: {
     mainTitle: '¿Cómo valorarías tu experiencia?',
@@ -29,13 +23,8 @@ const translations = {
     submit: 'Enviar valoración',
     sending: 'Enviando...',
     success: '¡Gracias por tu valoración!',
-    successSubtitle: '¿Nos ayudas compartiendo tu experiencia?',
-    lowSuccessTitle: 'Tu opinión es muy importante para nosotros',
-    lowSuccessMessage: 'Hemos recibido tu comentario correctamente y nuestro equipo lo revisará personalmente.',
-    lowSuccessExtra: [
-      'Escuchar a nuestros clientes nos ayuda a seguir mejorando cada día.',
-      'Gracias por dedicar unos minutos a compartir tu experiencia.',
-    ],
+    successSubtitle: 'Tu opinión nos ayuda a mejorar cada día.',
+    publicReviewPrompt: 'Si lo deseas, puedes compartir tu experiencia en una reseña pública.',
     googleReview: 'Dejar reseña en Google',
     tripadvisorReview: 'Dejar reseña en TripAdvisor',
     error: 'No se ha podido enviar la valoración en este momento.',
@@ -52,10 +41,8 @@ const translations = {
     submit: 'Submit feedback',
     sending: 'Sending...',
     success: 'Thank you for your feedback!',
-    successSubtitle: 'Your opinion is very important to us.',
-    lowSuccessTitle: 'Thank you for your feedback!',
-    lowSuccessMessage: "We're sorry your experience wasn't perfect. Our team will review your feedback personally.",
-    lowSuccessExtra: [],
+    successSubtitle: 'Your feedback helps us improve every day.',
+    publicReviewPrompt: 'If you wish, you can share your experience in a public review.',
     googleReview: 'Leave a review on Google',
     tripadvisorReview: 'Leave a review on TripAdvisor',
     error: 'Something went wrong. Please try again.',
@@ -105,9 +92,7 @@ export function App() {
   }, [feedbackClientContext, idReserva]);
 
   const activeRating = hoverRating || rating;
-  const isPositiveRating = rating >= 4;
-  const googleReviewUrl = branding.googleReviewUrl || GOOGLE_REVIEW_URL;
-  const tripadvisorReviewUrl = branding.tripadvisorReviewUrl || TRIPADVISOR_REVIEW_URL;
+  const { googleReviewUrl, tripadvisorReviewUrl } = branding;
   const pageStyle = useMemo(
     () =>
       ({
@@ -160,42 +145,8 @@ export function App() {
               <CheckCircle2 size={42} />
             </span>
             <p className="restaurant-name">{branding.restaurantName}</p>
-            {status === 'already_submitted' ? (
-              <>
-                <h1>{t.alreadySubmittedTitle as string}</h1>
-                <p>{t.alreadySubmittedMessage as string}</p>
-              </>
-            ) : isPositiveRating ? (
-              <>
-                <h1>{t.success as string}</h1>
-                <p>{t.successSubtitle as string}</p>
-                <div className="review-actions">
-                  {googleReviewUrl && (
-                    <a className="review-button" href={googleReviewUrl} rel="noreferrer" target="_blank">
-                      {t.googleReview as string}
-                      <ExternalLink size={17} />
-                    </a>
-                  )}
-                  {tripadvisorReviewUrl && (
-                    <a className="review-button secondary" href={tripadvisorReviewUrl} rel="noreferrer" target="_blank">
-                      {t.tripadvisorReview as string}
-                      <ExternalLink size={17} />
-                    </a>
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                <h1>{t.lowSuccessTitle as string}</h1>
-                <div className="private-thanks-copy">
-                  <p>{t.lowSuccessMessage as string}</p>
-                  {(t.lowSuccessExtra as string[]).map((line) => (
-                    <p key={line}>{line}</p>
-                  ))}
-                </div>
-                <p className="thanks-signature">{lang === 'en' ? `${branding.restaurantName} Team` : `Equipo ${branding.restaurantName}`}</p>
-              </>
-            )}
+            <h1>{(status === 'already_submitted' ? t.alreadySubmittedTitle : t.success) as string}</h1>
+            <p>{(status === 'already_submitted' ? t.alreadySubmittedMessage : t.successSubtitle) as string}</p>
           </div>
         ) : (
           <form className="feedback-form" onSubmit={handleSubmit}>
@@ -255,6 +206,25 @@ export function App() {
               {status === 'sending' ? (t.sending as string) : (t.submit as string)}
             </button>
           </form>
+        )}
+        {(googleReviewUrl || tripadvisorReviewUrl) && (
+          <div className="public-review-options" style={{ textAlign: 'center', marginTop: '1.5rem' }}>
+            <p>{t.publicReviewPrompt as string}</p>
+            <div className="review-actions">
+              {googleReviewUrl && (
+                <a className="review-button" href={googleReviewUrl} rel="noopener noreferrer" target="_blank">
+                  {t.googleReview as string}
+                  <ExternalLink size={17} />
+                </a>
+              )}
+              {tripadvisorReviewUrl && (
+                <a className="review-button secondary" href={tripadvisorReviewUrl} rel="noopener noreferrer" target="_blank">
+                  {t.tripadvisorReview as string}
+                  <ExternalLink size={17} />
+                </a>
+              )}
+            </div>
+          </div>
         )}
       </section>
     </main>
