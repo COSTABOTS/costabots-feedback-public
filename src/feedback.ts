@@ -101,6 +101,16 @@ function pickString(source: Record<string, unknown>, keys: string[]) {
   return '';
 }
 
+function httpsReviewUrl(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
 function normalizeBranding(config: Record<string, unknown>): FeedbackBranding {
   const webhooks = typeof config.webhooks === 'object' && config.webhooks ? (config.webhooks as Record<string, unknown>) : {};
   const branding = typeof config.branding === 'object' && config.branding ? (config.branding as Record<string, unknown>) : {};
@@ -115,8 +125,8 @@ function normalizeBranding(config: Record<string, unknown>): FeedbackBranding {
     primaryColor: pickString(mergedBranding, ['color', 'primaryColor', 'primary_color']) || FALLBACK_BRANDING.primaryColor,
     logoUrl: pickString(mergedBranding, ['logo_restaurante', 'restaurantLogoUrl', 'restaurant_logo_url', 'logo', 'logoUrl']),
     backgroundImageUrl: pickString(mergedBranding, ['backgroundImageUrl', 'backgroundImage', 'restaurantBackgroundUrl', 'fondo_restaurante', 'fondo', 'background']),
-    googleReviewUrl: pickString(reviewLinks, ['google']),
-    tripadvisorReviewUrl: pickString(reviewLinks, ['tripadvisor']),
+    googleReviewUrl: httpsReviewUrl(reviewLinks.google),
+    tripadvisorReviewUrl: httpsReviewUrl(reviewLinks.tripadvisor),
     alreadySubmitted: config.already_submitted === true,
   };
 }
@@ -165,7 +175,7 @@ async function readJsonResponse<T>(response: Response): Promise<T | null> {
 }
 
 export async function loadPublicFeedbackBranding(idReserva: string, clientContext: FeedbackClientContext): Promise<FeedbackBranding> {
-  const localBranding = loadBrandingFromSession();
+  const localBranding = { ...loadBrandingFromSession(), googleReviewUrl: '', tripadvisorReviewUrl: '' };
   console.log('[COSTABOTS Feedback] details request context', {
     clientId: clientContext.clientId,
     publicToken: maskPublicToken(clientContext.publicToken),
