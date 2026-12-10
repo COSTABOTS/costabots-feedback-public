@@ -174,6 +174,30 @@ async function readJsonResponse<T>(response: Response): Promise<T | null> {
   }
 }
 
+// Public listing URLs, not booking URLs. Keep this table independent of ratings.
+const WYNDHAM_REVIEW_DESTINATIONS = new Map([
+  ['CB-SAFARI-001', {
+    restaurantName: 'Safari Restaurant',
+    googleReviewUrl: 'https://www.google.com/maps?cid=8002848975244142603',
+    tripadvisorReviewUrl: 'https://www.tripadvisor.es/Restaurant_Review-g315915-d8680692-Reviews-Safari_Restaurant-Fuengirola_Costa_del_Sol_Province_of_Malaga_Andalucia.html',
+  }],
+  ['CB-ZACS-001', {
+    restaurantName: "Zac's",
+    googleReviewUrl: 'https://www.google.com/maps/place/Zac%E2%80%99s+Restaurant+%26+Bar/@36.5182294,-4.6329149,17z/data=!3m1!4b1!4m6!3m5!1s0xd731df7c741ddad:0x7faf108ccdc49c0b!8m2!3d36.5182294!4d-4.6329149!16s%2Fg%2F11crzwfb54',
+    tripadvisorReviewUrl: 'https://www.tripadvisor.es/Restaurant_Review-g187438-d26577295-Reviews-Zac_s_Restaurant_Bar-Malaga_Costa_del_Sol_Province_of_Malaga_Andalucia.html',
+  }],
+  ['CB-GRANDITALIA-001', {
+    restaurantName: 'GRANDITALIA',
+    googleReviewUrl: 'https://www.google.com/maps/search/?api=1&query=Grand+Italia+Restaurant+%26+Bar&query_place_id=ChIJxyiCkXMdcw0RhhpGB7olwR8',
+    // No independently verified Tripadvisor listing for this restaurant.
+    tripadvisorReviewUrl: '',
+  }],
+]);
+
+function reviewDestinationName(name: string) {
+  return name.trim().replace(/’/g, "'").toLowerCase();
+}
+
 export async function loadPublicFeedbackBranding(idReserva: string, clientContext: FeedbackClientContext): Promise<FeedbackBranding> {
   const localBranding = { ...loadBrandingFromSession(), googleReviewUrl: '', tripadvisorReviewUrl: '' };
   console.log('[COSTABOTS Feedback] details request context', {
@@ -201,7 +225,24 @@ export async function loadPublicFeedbackBranding(idReserva: string, clientContex
     return localBranding;
   }
 
-  return normalizeBranding(data);
+  const branding = normalizeBranding(data);
+  const links = WYNDHAM_REVIEW_DESTINATIONS.get(clientContext.clientId);
+
+  if (!links) return data.encontrada === true ? branding : { ...branding, googleReviewUrl: '', tripadvisorReviewUrl: '' };
+
+  const matchingVenue =
+    data.encontrada === true &&
+    reviewDestinationName(branding.restaurantName) === reviewDestinationName(links.restaurantName);
+
+  // The supported rollback build keeps the neutral form, with public buttons hidden for Wyndham.
+  if (!matchingVenue || import.meta.env.VITE_WYNDHAM_REVIEW_LINKS === 'off') {
+    return { ...branding, googleReviewUrl: '', tripadvisorReviewUrl: '' };
+  }
+  return {
+    ...branding,
+    googleReviewUrl: links.googleReviewUrl,
+    tripadvisorReviewUrl: links.tripadvisorReviewUrl,
+  };
 }
 
 export async function submitFeedback(payload: SubmitFeedbackPayload, clientContext: FeedbackClientContext) {
